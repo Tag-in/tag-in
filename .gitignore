@@ -3,3 +3,12 @@ dist/
 out/
 *.log
 .DS_Store
+docs/*
+!docs/third-party.md
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.codex/
+.agents/
+.cursor/
