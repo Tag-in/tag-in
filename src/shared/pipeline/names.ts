@@ -1,0 +1,84 @@
+import { COMMAND_VARIABLES } from '../command/index.ts';
+import type { StaticType } from '../expression/index.ts';
+import { extractedNames } from '../extract/index.ts';
+import { isVariable, placeholderNames, templateIssue } from '../template/index.ts';
+import { loopBodies, loopTypesAt } from './loops.ts';
+import { NODE_TYPES, TEMPLATE_INPUTS, templatesIn } from './node-types/index.ts';
+import type { PipelineNode } from './types.ts';
+
+const NAMED_INPUTS = [...TEMPLATE_INPUTS, 'arguments', 'extraColumns'];
+
+function isBuiltIn(name: string, input: string): boolean {
+  if (input === 'arguments') {
+    return (COMMAND_VARIABLES as readonly string[]).includes(name);
+  }
+
+  return isVariable(name);
+}
+
+function unknownName(
+  value: string,
+  input: string,
+  declared: Set<string>,
+  variables: Record<string, StaticType>,
+): string | undefined {
+  if (input === 'arguments') {
+    const names = placeholderNames(value);
+
+    return names.find((name) => {
+      return !isBuiltIn(name, input) && !declared.has(name) && !Object.hasOwn(variables, name);
+    });
+  }
+
+  const issue = templateIssue(value, { allowCounter: true, declared, variables });
+
+  if (issue?.kind !== 'variable') {
+    return undefined;
+  }
+
+  return issue.message.replace('모르는 변수입니다: ', '');
+}
+
+export function rowTypesAt(node: PipelineNode, input: string): Record<string, StaticType> {
+  if (node.type === 'transformTable' && input === 'extraColumns') {
+    return { row: 'map' };
+  }
+
+  return {};
+}
+
+export function declaredNames(nodes: readonly PipelineNode[]): Set<string> {
+  const extractNodes = nodes.filter((node) => node.type === 'extract');
+
+  return new Set(extractNodes.flatMap((node) => extractedNames(node.options)));
+}
+
+export function undeclaredName(
+  nodes: readonly PipelineNode[],
+  variables: Record<string, StaticType> = {},
+  bodies: ReturnType<typeof loopBodies> = new Map(),
+): string | undefined {
+  const declared = declaredNames(nodes);
+
+  for (const node of nodes) {
+    const scoped = { ...variables, ...loopTypesAt(bodies, node.id) };
+    const fields = Object.entries(NODE_TYPES[node.type].options);
+
+    for (const [key, { input }] of fields) {
+      if (!NAMED_INPUTS.includes(input)) {
+        continue;
+      }
+
+      for (const value of templatesIn(input, node.options[key])) {
+        const types = { ...scoped, ...rowTypesAt(node, input) };
+        const unknown = unknownName(value, input, declared, types);
+
+        if (unknown !== undefined) {
+          return `노드 '${node.id}': \${${unknown}}은 모르는 변수입니다. 변수 선언이나 값 추출 노드에서 만든 이름만 쓸 수 있습니다`;
+        }
+      }
+    }
+  }
+
+  return undefined;
+}
