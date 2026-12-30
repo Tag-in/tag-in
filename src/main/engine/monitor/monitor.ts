@@ -30,6 +30,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
   const host = options.commands ?? refuseCommand;
   const store = logStore(log);
   const sessions = new Map<string, Session>();
+  const blocked = new Set<string>();
   const queue = createQueue(runJob, store, onChange);
 
   let problems: Problems = {};
@@ -98,6 +99,12 @@ export function createMonitor(options: MonitorOptions): Monitor {
     dispatch({ type: 'reported', id, message: explainFailure(error) });
   }
 
+  function clearAfterSuccess(id: string, result: RunResult): void {
+    if (result.status === 'succeeded' && !blocked.has(id)) {
+      dispatch({ type: 'cleared', id });
+    }
+  }
+
   async function pause(id: string): Promise<void> {
     const session = sessions.get(id);
 
@@ -162,11 +169,16 @@ export function createMonitor(options: MonitorOptions): Monitor {
 
   async function runJob(job: Job, signal: AbortSignal): Promise<RunResult> {
     try {
-      return await runInTurn(job, signal);
+      const result = await runInTurn(job, signal);
+
+      clearAfterSuccess(job.pipeline.id, result);
+
+      return result;
     } catch (error) {
       if (error instanceof RunLimitError || error instanceof ApprovalError) {
         const { id } = job.pipeline;
 
+        blocked.add(id);
         pause(id).catch((reason: Error) => report(id, reason));
         report(id, error);
         onBlocked?.(id);
@@ -223,6 +235,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
     }
 
     sessions.set(id, session);
+    blocked.delete(id);
     dispatch({ type: 'cleared', id });
 
     try {
@@ -280,6 +293,7 @@ export function createMonitor(options: MonitorOptions): Monitor {
         }
 
         log.forgetWatch(id);
+        blocked.delete(id);
         dispatch({ type: 'cleared', id });
       }),
 
@@ -383,6 +397,8 @@ export function createMonitor(options: MonitorOptions): Monitor {
           if (result.status === 'succeeded') {
             forgetFailure(runId);
           }
+
+          clearAfterSuccess(run.pipelineId, result);
 
           return result;
         } finally {
