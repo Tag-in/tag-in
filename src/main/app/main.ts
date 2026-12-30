@@ -4,6 +4,20 @@ import { registerAppScheme } from './protocol.ts';
 import { createTray } from './tray.ts';
 import { createWindow, type WindowMemory } from './window.ts';
 
+const DEBUGGING_SWITCHES = [
+  'remote-debugging-port',
+  'remote-debugging-pipe',
+  'renderer-cmd-prefix',
+  'gpu-launcher',
+  'utility-cmd-prefix',
+];
+
+function isTamperedLaunch(): boolean {
+  const hasSwitch = DEBUGGING_SWITCHES.some((name) => app.commandLine.hasSwitch(name));
+
+  return app.isPackaged && hasSwitch;
+}
+
 async function openWindow(memory: WindowMemory): Promise<void> {
   const [window] = BrowserWindow.getAllWindows();
 
@@ -47,7 +61,9 @@ function launch(): void {
   });
 }
 
-if (app.requestSingleInstanceLock()) {
+if (isTamperedLaunch()) {
+  app.exit(1);
+} else if (app.requestSingleInstanceLock()) {
   launch();
 } else {
   app.quit();
