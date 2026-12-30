@@ -241,3 +241,45 @@ test('하위 폴더를 볼 때는 앱 데이터 폴더를 품은 폴더를 감�
 
   assert.match(monitor.activity('one').problem ?? '', /앱 데이터 폴더/);
 });
+
+test('감시 오류 뒤에 실행이 성공하면 경고를 지운다', async (context) => {
+  const { root, input, data, first, monitor } = setup(context);
+  const pipeline = pipelineOf('one', data, first);
+  const source = join(input, 'a.txt');
+
+  writeFileSync(source, 'a');
+  await monitor.sync([pipeline], [root]);
+  assert.match(monitor.activity('one').problem ?? '', /앱 데이터 폴더/);
+
+  await monitor.run(pipeline, [source]);
+  await until(() => monitor.history(1)[0]?.status === 'succeeded');
+  await until(() => monitor.activity('one').problem === undefined);
+});
+
+test('실행 상한으로 멈춘 경고는 실행이 성공해도 남는다', async (context) => {
+  const { root, input, first, log, limited, monitor } = setup(context);
+  const allowed = join(root, 'allowed');
+
+  mkdirSync(allowed);
+
+  const broken = pipelineOf('one', input, first);
+  const fixed = pipelineOf('one', input, allowed);
+
+  await monitor.sync([broken], [input, allowed]);
+  writeFileSync(join(input, 'a.txt'), 'a');
+  await until(() => monitor.history(1)[0]?.status === 'failed');
+
+  const [failed] = monitor.history(1);
+
+  for (let count = 0; count < 1000; count += 1) {
+    log.startRun('one', join(root, `${count}`));
+  }
+
+  writeFileSync(join(input, 'over.txt'), 'over');
+  await until(() => limited.length === 1);
+
+  const result = await monitor.retry(failed.id, async () => fixed, [input, allowed]);
+
+  assert.equal(result.status, 'succeeded');
+  assert.match(monitor.activity('one').problem ?? '', /1000회/);
+});
