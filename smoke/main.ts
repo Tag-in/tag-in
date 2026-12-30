@@ -277,6 +277,15 @@ async function checkScreen(startLoop: () => Promise<void>): Promise<void> {
   );
   assert.equal(evaluation, 'blocked');
 
+  const permissions = await evaluate(
+    window,
+    `Promise.all(['geolocation', 'camera'].map(async (name) => {
+      const status = await navigator.permissions.query({ name });
+      return status.state;
+    }))`,
+  );
+  assert.deepEqual(permissions, ['denied', 'denied']);
+
   const opened = await evaluate(window, `window.open('https://example.com') === null`);
   assert.equal(opened, true);
 

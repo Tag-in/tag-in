@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { parentPort, workerData } from 'node:worker_threads';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const PAGE_LIMIT = 50;
@@ -96,14 +97,14 @@ function run(path: string, argument: string, mode?: string, ...range: string[]):
   return extract(path, Number(argument), mode === '--whole');
 }
 
-const [path, argument, mode, ...range] = process.argv.slice(2);
+const [path, argument, mode, ...range] = workerData as string[];
 const work = run(path, argument, mode, ...range);
 
 work.then(
   (text) => {
-    process.stdout.write(text);
+    parentPort?.postMessage(text);
   },
   () => {
-    process.exitCode = 1;
+    parentPort?.postMessage(undefined);
   },
 );
