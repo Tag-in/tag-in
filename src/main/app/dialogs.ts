@@ -337,10 +337,15 @@ const AGENT_CHANGE_TEXT = {
     closing: '저장하면 바로 새 내용으로 파일을 처리합니다.',
     button: '고친 내용 저장',
   },
+  run: {
+    message: (name: string) => `AI가 '${name}' 파이프라인을 실행하려고 합니다.`,
+    closing: '계속하면 다음 창에서 고른 파일을 이 내용대로 처리합니다.',
+    button: '대상 고르기',
+  },
 };
 
 export async function confirmAgentChange(
-  kind: 'enable' | 'update',
+  kind: 'enable' | 'update' | 'run',
   pipeline: Pipeline,
   programs: readonly ProgramSummary[],
 ): Promise<boolean> {

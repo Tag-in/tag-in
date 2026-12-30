@@ -29,7 +29,7 @@ import type { RunTarget } from '../../shared/ipc/index.ts';
 import { nodeReadsContent } from './content-reads.ts';
 import type { Monitoring } from './monitoring.ts';
 
-export type AgentChange = 'enable' | 'update';
+export type AgentChange = 'enable' | 'update' | 'run';
 
 export interface AgentToolDeps {
   library: Library;
@@ -50,6 +50,8 @@ export interface AgentToolDeps {
 const ENABLE_CANCELED = '사용자가 확인 창에서 취소해 켜지 않았습니다';
 
 const UPDATE_CANCELED = '사용자가 확인 창에서 취소해 저장하지 않았습니다';
+
+const RUN_CANCELED = '사용자가 확인 창에서 취소해 실행하지 않았습니다';
 
 const ID = z.string().min(1).describe('파이프라인 id');
 
@@ -441,6 +443,13 @@ export function createAgentTools(deps: AgentToolDeps): AgentTool[] {
       description: '사용자가 고른 파일이나 폴더로 파이프라인을 한 번 실행합니다.',
       input: z.object({ id: ID, target: z.enum(['file', 'folder']) }),
       run: async ({ id, target }) => {
+        const pipeline = await library.read(id);
+        const isConfirmed = await deps.confirmChange('run', pipeline);
+
+        if (!isConfirmed) {
+          return RUN_CANCELED;
+        }
+
         const paths = await deps.chooseRunTargets(target);
 
         if (paths.length === 0) {
