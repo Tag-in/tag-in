@@ -8,7 +8,7 @@ import type { AuthorizedProgram, CommandOptions } from '../actions/index.ts';
 import { realpathNative } from '../path-check/index.ts';
 import { parsePipeline, type Pipeline } from '../pipeline/index.ts';
 import { inspectProgram, isInterpreter, type Program } from '../program/index.ts';
-import { assertDirectory, codeOf, writeAtomic } from '../safe-fs/index.ts';
+import { assertDirectory, codeOf, explainFailure, writeAtomic } from '../safe-fs/index.ts';
 import { commandsOf } from './commands.ts';
 import { SETTINGS } from './load.ts';
 import { summarize } from './snapshot.ts';
@@ -147,6 +147,57 @@ export function openJsonEditor(context: EditorContext) {
     return Promise.all([...new Set(unpicked)].map(resolveFolder));
   }
 
+  async function settingsProblem(): Promise<string | undefined> {
+    const { settingsError } = current();
+
+    if (settingsError !== undefined) {
+      return settingsError;
+    }
+
+    try {
+      const text = await readText(settingsPath);
+
+      if (text !== undefined) {
+        SETTINGS.parse(JSON.parse(text));
+      }
+
+      return undefined;
+    } catch (error) {
+      return `${settingsPath}: ${explainFailure(error as Error)}`;
+    }
+  }
+
+  async function assertCanAllow(folders: JsonNeeds['folders']): Promise<void> {
+    if (folders.length === 0) {
+      return;
+    }
+
+    const problem = await settingsProblem();
+
+    if (problem !== undefined) {
+      throw new Error(`설정 파일을 읽지 못해 바꿀 수 없습니다: ${problem}`);
+    }
+  }
+
+  async function saveSettings(next: Settings): Promise<void> {
+    await backUp(settingsPath);
+    await writeAtomic(settingsPath, toText(next));
+
+    dispatch({ type: 'settingsSaved', settings: next });
+  }
+
+  async function allow(folders: JsonNeeds['folders']): Promise<void> {
+    if (folders.length === 0) {
+      return;
+    }
+
+    const { settings } = current();
+    const actual = folders.map((folder) => folder.actual);
+    const allowedFolders = [...new Set([...settings.allowedFolders, ...actual])];
+
+    await saveSettings({ ...settings, allowedFolders });
+  }
+
   async function planPipeline(
     id: string,
     text: string,
@@ -163,11 +214,16 @@ export function openJsonEditor(context: EditorContext) {
     const trusted = new Set([...known, ...pickedFolders]);
     const folders = await newFolders(pipeline, trusted);
 
+    await assertCanAllow(folders);
+
     async function write(): Promise<string[]> {
+      await assertCanAllow(folders);
       await writeAtomic(file, toText(pipeline));
 
       earlierFolders.set(id, [...new Set(known)]);
       dispatch({ type: 'pipelineUpdated', pipeline });
+
+      await allow(folders);
 
       return [];
     }
@@ -190,23 +246,26 @@ export function openJsonEditor(context: EditorContext) {
 
     const folders = await newFolders(pipeline, pickedFolders);
 
+    await assertCanAllow(folders);
+
     async function write(): Promise<string[]> {
+      await assertCanAllow(folders);
+
       const { settings, settingsError } = current();
       const isEnabled = settings.enabledPipelines.includes(pipeline.id);
 
       if (isEnabled && settingsError === undefined) {
         const enabledPipelines = settings.enabledPipelines.filter((id) => id !== pipeline.id);
-        const next = { ...settings, enabledPipelines };
 
-        await writeAtomic(settingsPath, toText(next));
-
-        dispatch({ type: 'settingsSaved', settings: next });
+        await saveSettings({ ...settings, enabledPipelines });
       }
 
       await backUp(file);
       await writeAtomic(file, toText(pipeline));
 
       dispatch({ type: 'brokenFixed', entry: { file, pipeline } });
+
+      await allow(folders);
 
       return [];
     }
@@ -253,10 +312,7 @@ export function openJsonEditor(context: EditorContext) {
     }
 
     async function write(): Promise<string[]> {
-      await backUp(settingsPath);
-      await writeAtomic(settingsPath, toText(next));
-
-      dispatch({ type: 'settingsSaved', settings: next });
+      await saveSettings(next);
 
       return enabledPipelines.filter((id) => !next.enabledPipelines.includes(id));
     }
