@@ -5,6 +5,7 @@ import {
   regexPattern,
   wildcardPattern,
 } from '../../../shared/condition/index.ts';
+import { limitRegex } from '../regex/index.ts';
 import type { FileFacts, MatchRule, Rule } from './types.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,7 +31,7 @@ function matchName({ cmp, value }: MatchRule, name: string): boolean {
   const fullName = name.normalize('NFC');
   const stem = parse(fullName).name;
 
-  return pattern.test(fullName) || pattern.test(stem);
+  return limitRegex(() => pattern.test(fullName) || pattern.test(stem));
 }
 
 function matchExtension({ value }: MatchRule, extension: string): boolean {
@@ -79,7 +80,7 @@ export function evaluate(rule: Rule, facts: FileFacts, now = new Date()): boolea
   if (rule.op === 'expression') {
     const check = parseExpression(rule.source);
 
-    return check(facts, now);
+    return limitRegex(() => check(facts, now));
   }
 
   return match(rule, facts, now);

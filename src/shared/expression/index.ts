@@ -19,7 +19,7 @@ export {
   templateProblem,
   type TemplatePart,
 } from './template.ts';
-export { ExpressionError, typeOf } from './types.ts';
+export { ExpressionError, typeOf, UNPLACED } from './types.ts';
 export { checkValue, copyValue, valuesEqual } from './value.ts';
 export { usesRegex, variableNames } from './variables.ts';
 export type { Environment, ErrorKind, Expression, StaticType, Value, ValueType } from './types.ts';

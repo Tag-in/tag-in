@@ -1,4 +1,4 @@
-import exifr from 'exifr';
+import exifr, { type Exifr } from 'exifr';
 
 export interface PhotoInfo {
   takenAt?: Date;
@@ -56,6 +56,24 @@ export function isPhoto(extension: string): boolean {
   return PHOTO_EXTENSIONS.includes(extension.toLowerCase());
 }
 
+const PhotoReader = exifr.Exifr as unknown as typeof Exifr;
+
+interface OpenedFile {
+  file?: { close?: () => Promise<void> };
+}
+
+async function readTags(path: string): Promise<Record<string, unknown> | undefined> {
+  const reader = new PhotoReader({ pick: TAGS, ihdr: true });
+
+  try {
+    await reader.read(path);
+
+    return (await reader.parse()) as Record<string, unknown> | undefined;
+  } finally {
+    await (reader as OpenedFile).file?.close?.();
+  }
+}
+
 export async function readPhoto(path: string, extension: string): Promise<PhotoInfo> {
   const empty = { width: 0, height: 0 };
 
@@ -63,7 +81,7 @@ export async function readPhoto(path: string, extension: string): Promise<PhotoI
     return empty;
   }
 
-  const tags = await exifr.parse(path, { pick: TAGS, ihdr: true }).catch(() => undefined);
+  const tags = await readTags(path).catch(() => undefined);
 
   if (typeof tags !== 'object' || tags === null) {
     return empty;

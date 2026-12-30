@@ -1,5 +1,6 @@
 import {
   ExpressionError,
+  UNPLACED,
   evaluate,
   parseExpression,
   renderTemplate,
@@ -7,10 +8,23 @@ import {
   type Value,
 } from '../../../shared/expression/index.ts';
 import { measureExpression, scopeStep, scopeVariables } from '../variables/index.ts';
+import { limitRegex, RegexTimeoutError } from '../regex/index.ts';
 import { isVariable } from '../../../shared/template/index.ts';
 import { TemplateError } from './error.ts';
 import type { TemplateValues } from './types.ts';
 import { fileValues } from './values.ts';
+
+function limitPattern<Result>(work: () => Result): Result {
+  try {
+    return limitRegex(work);
+  } catch (error) {
+    if (error instanceof RegexTimeoutError) {
+      throw new ExpressionError('limit', UNPLACED, error.message);
+    }
+
+    throw error;
+  }
+}
 
 const NUMBER_VARIABLES = ['width', 'height', 'counter'];
 
@@ -39,7 +53,12 @@ export function render(
     return measureExpression(() => {
       const variables = { ...scopeVariables(), ...variablesOf(values), ...locals };
 
-      return renderTemplate(template, { variables, now, onStep: scopeStep() });
+      return renderTemplate(template, {
+        variables,
+        now,
+        onStep: scopeStep(),
+        limitRegex: limitPattern,
+      });
     });
   } catch (error) {
     if (error instanceof ExpressionError) {
@@ -64,7 +83,12 @@ export function evaluateValue(
     return measureExpression(() => {
       const expression = parseExpression(source);
 
-      return evaluate(expression, { variables, now, onStep: scopeStep() });
+      return evaluate(expression, {
+        variables,
+        now,
+        onStep: scopeStep(),
+        limitRegex: limitPattern,
+      });
     });
   } catch (error) {
     if (error instanceof ExpressionError) {

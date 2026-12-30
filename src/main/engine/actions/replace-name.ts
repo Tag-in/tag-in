@@ -1,4 +1,5 @@
 import { dirname, extname, join, basename } from 'node:path';
+import { limitRegex } from '../regex/index.ts';
 import { moveFile, numberedPath, type OnPlace } from '../safe-fs/index.ts';
 import { cleanName } from './clean-name.ts';
 import type { NameRule } from '../../../shared/pipeline/index.ts';
@@ -16,7 +17,7 @@ function replaced(stem: string, { find, replace = '', regex }: ReplaceOptions): 
   const wanted = find.normalize('NFC');
 
   if (regex) {
-    return stem.replace(new RegExp(wanted, 'giu'), replace);
+    return limitRegex(() => stem.replace(new RegExp(wanted, 'giu'), replace));
   }
 
   const literal = wanted.replace(SPECIAL, '\\$&');

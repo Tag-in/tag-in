@@ -7,9 +7,15 @@ export function regexPattern(value: string): RegExp {
 }
 
 export function wildcardPattern(value: string): RegExp {
-  const normalized = value.normalize('NFC');
-  const literal = normalized.replace(SPECIAL_CHARACTERS, '\\$&');
-  const source = literal.replaceAll('*', '.*').replaceAll('?', '.');
+  const literal = value.normalize('NFC').replace(SPECIAL_CHARACTERS, '\\$&');
+  const [first, ...rest] = literal.replaceAll('?', '.').split(/\*+/);
+  const last = rest.pop();
 
-  return new RegExp(`^${source}$`, 'ius');
+  if (last === undefined) {
+    return new RegExp(`^${first}$`, 'ius');
+  }
+
+  const middle = rest.map((part, index) => `(?=(.*?${part}))\\${index + 1}`).join('');
+
+  return new RegExp(`^${first}${middle}.*${last}$`, 'ius');
 }

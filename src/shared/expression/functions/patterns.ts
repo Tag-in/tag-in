@@ -1,6 +1,6 @@
 import { regexPattern } from '../../condition/index.ts';
 import { REGEX_PATTERN_LIMIT, REGEX_SUBJECT_LIMIT } from '../limits.ts';
-import { problem, type FunctionSpec } from '../types.ts';
+import { problem, type Environment, type FunctionSpec } from '../types.ts';
 
 function compile(pattern: string, flags: string): RegExp {
   if (pattern.length > REGEX_PATTERN_LIMIT) {
@@ -24,27 +24,35 @@ function subject(text: string): string {
   return text.normalize('NFC');
 }
 
+function limited<Result>({ limitRegex }: Environment, work: () => Result): Result {
+  return limitRegex === undefined ? work() : limitRegex(work);
+}
+
 export const PATTERN_FUNCTIONS: Record<string, FunctionSpec> = {
   matches: {
     params: ['text', 'text'],
     optional: 0,
     returns: 'boolean',
-    run: (args) => {
+    run: (args, environment) => {
       const [text, pattern] = args as string[];
       const regex = compile(pattern, 'iu');
 
-      return regex.test(subject(text));
+      const target = subject(text);
+
+      return limited(environment, () => regex.test(target));
     },
   },
   regexReplace: {
     params: ['text', 'text', 'text'],
     optional: 0,
     returns: 'text',
-    run: (args) => {
+    run: (args, environment) => {
       const [text, pattern, replacement] = args as string[];
       const regex = compile(pattern, 'giu');
 
-      return subject(text).replace(regex, replacement);
+      const target = subject(text);
+
+      return limited(environment, () => target.replace(regex, replacement));
     },
   },
 };

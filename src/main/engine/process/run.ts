@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createCapture } from './capture.ts';
+import { systemTool } from './system-tool.ts';
 import type { ProcessRequest, ProcessResult } from './types.ts';
 
 const DRAIN_MS = 1000;
@@ -10,7 +11,8 @@ function killTree({ pid }: ChildProcess): void {
   }
 
   if (process.platform === 'win32') {
-    const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
+    const taskkill = systemTool('taskkill.exe');
+    const killer = spawn(taskkill, ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
 
     killer.on('error', (error) => console.error(error));
 

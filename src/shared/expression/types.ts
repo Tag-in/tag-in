@@ -44,6 +44,7 @@ export interface Environment {
   now: Date;
   random?: () => number;
   onStep?: () => void;
+  limitRegex?: <Result>(work: () => Result) => Result;
 }
 
 export interface FunctionSpec {
