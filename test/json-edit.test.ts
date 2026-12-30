@@ -54,8 +54,8 @@ async function createPipeline(library: Library, inbox: string): Promise<JsonTarg
   return { kind: 'pipeline', id: created.id };
 }
 
-test('새 폴더는 확인 목록에 오르고 승인하기 전에는 저장되지 않는다', async (context) => {
-  const { inbox, outside, open } = await prepare(context);
+test('새 폴더는 승인하기 전에는 저장되지 않고 승인하면 허용 폴더가 된다', async (context) => {
+  const { dataDir, inbox, outside, open } = await prepare(context);
   const library = await open();
   const target = await createPipeline(library, inbox);
   const before = await library.readJson(target);
@@ -66,13 +66,144 @@ test('새 폴더는 확인 목록에 오르고 승인하기 전에는 저장되�
 
   assert.deepEqual(prepared.needs.folders, [{ written: outside, actual: outside }]);
   assert.equal(await library.readJson(target), before);
+  await assert.rejects(readFile(join(dataDir, 'settings.json'), 'utf8'), /ENOENT/);
 
   await prepared.commit();
 
   const [saved] = (await library.snapshot()).pipelines;
 
   assert.equal(saved.watchFolder, outside);
+  assert.deepEqual((await library.snapshot()).allowedFolders, [outside]);
+});
+
+test('이미 허용한 폴더는 겹쳐 넣지 않고 바꾸기 전 설정을 남긴다', async (context) => {
+  const { dataDir, inbox, outside, open } = await prepare(context);
+  const library = await open();
+  const target = await createPipeline(library, inbox);
+
+  await library.addFolder(outside);
+
+  const settingsPath = join(dataDir, 'settings.json');
+  const before = await readFile(settingsPath, 'utf8');
+  const prepared = await edit(library, target, (pipeline) => {
+    pipeline.nodes[0].options.folder = outside;
+  });
+
+  await prepared.commit();
+
+  const stored = JSON.parse(await readFile(settingsPath, 'utf8'));
+
+  assert.deepEqual(stored.allowedFolders, [outside]);
+  assert.equal(await readFile(`${settingsPath}.bak`, 'utf8'), before);
+});
+
+test('파이프라인 저장이 실패하면 폴더를 허용하지 않는다', async (context) => {
+  const { dataDir, inbox, outside, open } = await prepare(context);
+  const library = await open();
+  const target = await createPipeline(library, inbox);
+  const before = await library.readJson(target);
+  const prepared = await edit(library, target, (pipeline) => {
+    pipeline.nodes[0].options.folder = outside;
+  });
+
+  assert.equal(target.kind, 'pipeline');
+
+  const id = target.kind === 'pipeline' ? target.id : '';
+
+  await mkdir(join(dataDir, 'pipelines', `${id}.json.tmp`));
+
+  await assert.rejects(prepared.commit());
+
+  assert.equal(await library.readJson(target), before);
   assert.deepEqual((await library.snapshot()).allowedFolders, []);
+  await assert.rejects(readFile(join(dataDir, 'settings.json'), 'utf8'), /ENOENT/);
+});
+
+test('읽지 못한 파일의 저장이 실패하면 끄기만 저장하고 폴더는 허용하지 않는다', async (context) => {
+  const { dataDir, outside, open } = await prepare(context);
+  const file = join(dataDir, 'pipelines', 'broken.json');
+  const settingsPath = join(dataDir, 'settings.json');
+  const settings = { schemaVersion: 1, allowedFolders: [], enabledPipelines: ['fixed'] };
+  const fixed = {
+    schemaVersion: 1,
+    id: 'fixed',
+    name: '고침',
+    nodes: [{ id: 'watch', type: 'watch', options: { folder: outside }, position: { x: 0, y: 0 } }],
+    edges: [],
+  };
+
+  await mkdir(join(dataDir, 'pipelines'), { recursive: true });
+  await writeFile(file, '{ broken');
+  await writeFile(settingsPath, JSON.stringify(settings));
+
+  const library = await open();
+  const target: JsonTarget = { kind: 'broken', index: 0 };
+  const prepared = await library.prepareJson(target, '{ broken', JSON.stringify(fixed), NOTHING);
+
+  await mkdir(`${file}.tmp`);
+
+  await assert.rejects(prepared.commit());
+
+  const stored = JSON.parse(await readFile(settingsPath, 'utf8'));
+
+  assert.equal(await readFile(file, 'utf8'), '{ broken');
+  assert.deepEqual(stored, { ...settings, enabledPipelines: [] });
+});
+
+test('확인을 기다리는 동안 설정이 손상되면 아무것도 쓰지 않는다', async (context) => {
+  const { dataDir, inbox, outside, open } = await prepare(context);
+  const library = await open();
+  const target = await createPipeline(library, inbox);
+  const settingsPath = join(dataDir, 'settings.json');
+  const brokenPath = join(dataDir, 'pipelines', 'broken.json');
+
+  await writeFile(brokenPath, '{ broken');
+
+  const reopened = await open();
+  const before = await reopened.readJson(target);
+  const moved = await edit(reopened, target, (pipeline) => {
+    pipeline.nodes[0].options.folder = outside;
+  });
+  const fixed = { ...JSON.parse(before), id: 'fixed' };
+  const broken: JsonTarget = { kind: 'broken', index: 0 };
+  const repaired = await reopened.prepareJson(broken, '{ broken', JSON.stringify(fixed), NOTHING);
+
+  await writeFile(settingsPath, '{ broken');
+
+  await assert.rejects(moved.commit(), /설정 파일을 읽지 못해/);
+  await assert.rejects(repaired.commit(), /설정 파일을 읽지 못해/);
+  assert.equal(await reopened.readJson(target), before);
+  assert.equal(await readFile(brokenPath, 'utf8'), '{ broken');
+  assert.equal(await readFile(settingsPath, 'utf8'), '{ broken');
+  await assert.rejects(readFile(`${settingsPath}.bak`, 'utf8'), /ENOENT/);
+});
+
+test('설정을 읽지 못하면 허용할 폴더가 있는 저장은 아무것도 쓰지 않는다', async (context) => {
+  const { dataDir, inbox, outside, open } = await prepare(context);
+  const first = await open();
+  const target = await createPipeline(first, inbox);
+  const settingsPath = join(dataDir, 'settings.json');
+  const brokenPath = join(dataDir, 'pipelines', 'broken.json');
+
+  await writeFile(settingsPath, '{ broken');
+  await writeFile(brokenPath, '{ broken');
+
+  const library = await open();
+  const before = await library.readJson(target);
+  const moved = edit(library, target, (pipeline) => {
+    pipeline.nodes[0].options.folder = outside;
+  });
+
+  await assert.rejects(moved, /설정 파일을 읽지 못해/);
+
+  const fixed = { ...JSON.parse(before), id: 'fixed' };
+  const broken: JsonTarget = { kind: 'broken', index: 0 };
+  const repaired = library.prepareJson(broken, '{ broken', JSON.stringify(fixed), NOTHING);
+
+  await assert.rejects(repaired, /설정 파일을 읽지 못해/);
+  assert.equal(await library.readJson(target), before);
+  assert.equal(await readFile(brokenPath, 'utf8'), '{ broken');
+  assert.equal(await readFile(settingsPath, 'utf8'), '{ broken');
 });
 
 test('이름만 바꾸면 확인할 것이 없고 id는 바꿀 수 없다', async (context) => {
@@ -173,9 +304,9 @@ test('새 프로그램은 해시를 새로 계산하고 적어 넣은 승인은 
 });
 
 test('읽지 못한 파일은 꺼진 상태로 고쳐지고 원본이 남는다', async (context) => {
-  const { dataDir, inbox, open } = await prepare(context);
+  const { dataDir, inbox, outside, open } = await prepare(context);
   const file = join(dataDir, 'pipelines', 'broken.json');
-  const settings = { schemaVersion: 1, allowedFolders: [inbox], enabledPipelines: ['fixed'] };
+  const settings = { schemaVersion: 1, allowedFolders: [outside], enabledPipelines: ['fixed'] };
   const fixed = {
     schemaVersion: 1,
     id: 'fixed',
@@ -199,7 +330,13 @@ test('읽지 못한 파일은 꺼진 상태로 고쳐지고 원본이 남는다'
 
   const snapshot = await library.snapshot();
 
+  assert.deepEqual(snapshot.allowedFolders, [outside, inbox]);
+
   assert.deepEqual(snapshot.brokenFiles, []);
   assert.equal(snapshot.pipelines[0].enabled, false);
+
+  const backup = JSON.parse(await readFile(join(dataDir, 'settings.json.bak'), 'utf8'));
+
+  assert.deepEqual(backup, { ...settings, enabledPipelines: [] });
   assert.equal(await readFile(`${file}.bak`, 'utf8'), '{ broken');
 });
