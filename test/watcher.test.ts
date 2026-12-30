@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, test, type TestContext } from 'node:test';
 import { watchFolder } from '../src/main/engine/watcher/index.ts';
@@ -212,6 +212,26 @@ test('임시 확장자는 무시하고, 이름이 바뀌면 한 번 알린다', 
   await settle();
 
   assert.deepEqual(found, [movie]);
+});
+
+test('Office 잠금 파일은 감시와 폴더 훑기에서 뺀다', async (context) => {
+  const { input } = folders();
+  const file = join(input, '~report.docx');
+  const { found, watcher } = await start(context, input);
+
+  for (const name of ['~$report.docx', '.~lock.report.odt#']) {
+    writeFileSync(join(input, name), 'data');
+  }
+
+  writeFileSync(file, 'data');
+  await until(() => found.length > 0);
+  await delay(3000);
+
+  assert.deepEqual(found, [file]);
+  const listed = await watcher.listFiles();
+  const names = listed.map((path) => basename(path));
+
+  assert.deepEqual(names, ['~report.docx']);
 });
 
 test('나눠 쓰는 파일은 다 쓴 뒤에 알린다', async (context) => {
