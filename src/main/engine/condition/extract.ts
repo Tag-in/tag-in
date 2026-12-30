@@ -9,6 +9,7 @@ import {
 } from '../../../shared/extract/index.ts';
 import type { PipelineNode } from '../../../shared/pipeline/index.ts';
 import { readContent, readPdfInfo, readPhoto } from '../content/index.ts';
+import { limitRegex } from '../regex/index.ts';
 import { conditionOperation } from './operation.ts';
 import type { Branch } from './types.ts';
 
@@ -145,7 +146,7 @@ export async function chooseExtractBranch(
   }
 
   const { text, message } = await sourceText(source, current, original);
-  const match = new RegExp(pattern as string, 'u').exec(text);
+  const match = limitRegex(() => new RegExp(pattern as string, 'u').exec(text));
 
   if (match === null) {
     return { ...missing(), message };

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { net, protocol } from 'electron';
-import { APP_SCHEME, isAppUrl } from './app-url.ts';
+import { APP_SCHEME } from './app-url.ts';
+import { rendererFile } from './renderer-file.ts';
 
 const RENDERER_ROOT = join(import.meta.dirname, '../../../dist/renderer');
 
@@ -25,24 +26,8 @@ export function registerAppScheme(): void {
   protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges }]);
 }
 
-function rendererFile(url: string): string | undefined {
-  if (!isAppUrl(url)) {
-    return undefined;
-  }
-
-  const pathname = decodeURIComponent(new URL(url).pathname);
-  const file = join(RENDERER_ROOT, pathname);
-  const [first] = relative(RENDERER_ROOT, file).split(sep);
-
-  if (first === '..') {
-    return undefined;
-  }
-
-  return file;
-}
-
 async function respond(request: Request): Promise<Response> {
-  const file = rendererFile(request.url);
+  const file = rendererFile(RENDERER_ROOT, request.url);
 
   if (file === undefined) {
     return new Response(null, { status: 404 });

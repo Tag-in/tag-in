@@ -15,6 +15,8 @@ import { cleanName } from './clean-name.ts';
 
 const GIGABYTE = 1024 ** 3;
 
+const READ_LIMIT = 256 * 1024 ** 2;
+
 const UTF8_FLAG = 0x800;
 const MAC_METADATA_FOLDER = '__MACOSX';
 const FILE_TYPE_MASK = 0o170000;
@@ -100,8 +102,18 @@ class ArchiveReader extends Reader<FileHandle> {
   }
 
   async readUint8Array(index: number, length: number): Promise<Uint8Array> {
-    const buffer = Buffer.alloc(length);
-    const { bytesRead } = await this.handle.read(buffer, 0, length, index);
+    const available = Math.min(length, this.size - index);
+
+    if (index < 0 || available <= 0) {
+      return new Uint8Array(0);
+    }
+
+    if (available > READ_LIMIT) {
+      throw new Error('ZIP 목록이 너무 큽니다');
+    }
+
+    const buffer = Buffer.alloc(available);
+    const { bytesRead } = await this.handle.read(buffer, 0, available, index);
 
     return buffer.subarray(0, bytesRead);
   }
