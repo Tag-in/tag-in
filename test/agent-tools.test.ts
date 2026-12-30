@@ -106,6 +106,18 @@ async function prepare(context: TestContext, answer: boolean, allowsFileContent 
   };
 }
 
+test('AI의 수동 실행은 확인 창에서 취소하면 대상을 고르지 않는다', async (context) => {
+  const { tools, id, confirmations } = await prepare(context, false);
+
+  const result = await call(tools, 'run_pipeline', { id, target: 'file' });
+
+  assert.equal(result, '사용자가 확인 창에서 취소해 실행하지 않았습니다');
+  assert.deepEqual(
+    confirmations.map(({ kind }) => kind),
+    ['run'],
+  );
+});
+
 function scriptedConversation(steps: ModelStep[]) {
   const results: ToolResult[][] = [];
   const conversation: Conversation = {

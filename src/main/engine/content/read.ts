@@ -1,14 +1,15 @@
-import { execFile } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import type { PageRange } from '../../../shared/pipeline/index.ts';
 
 export const CONTENT_LIMIT = 1024 * 1024;
 
 export const PDF_TIMEOUT_MS = 20000;
 
-const WORKER = fileURLToPath(new URL('./pdf-worker.ts', import.meta.url));
+const WORKER = new URL('./pdf-worker.ts', import.meta.url);
+
+const PDF_MEMORY_LIMIT_MB = 1024;
 
 const BINARY_PROBE_BYTES = 8192;
 
@@ -60,17 +61,23 @@ function decodeText(bytes: Buffer, isTruncated: boolean): string {
 }
 
 function runPdfWorker(path: string, ...argumentList: string[]): Promise<string | undefined> {
-  const options = {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-    timeout: PDF_TIMEOUT_MS,
-    maxBuffer: CONTENT_LIMIT * 4,
-    windowsHide: true,
-  };
+  const worker = new Worker(WORKER, {
+    workerData: [path, ...argumentList],
+    resourceLimits: { maxOldGenerationSizeMb: PDF_MEMORY_LIMIT_MB },
+  });
 
   return new Promise((resolve) => {
-    execFile(process.execPath, [WORKER, path, ...argumentList], options, (error, stdout) => {
-      resolve(error === null ? stdout : undefined);
-    });
+    const timer = setTimeout(() => finish(undefined), PDF_TIMEOUT_MS);
+
+    function finish(output: string | undefined): void {
+      clearTimeout(timer);
+      void worker.terminate();
+      resolve(output);
+    }
+
+    worker.once('message', finish);
+    worker.once('error', () => finish(undefined));
+    worker.once('exit', () => finish(undefined));
   });
 }
 

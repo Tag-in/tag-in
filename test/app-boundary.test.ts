@@ -115,6 +115,7 @@ test('Windows 도구는 시스템 폴더의 절대 경로로 부른다', () => {
 test('배포판의 보안 설정을 켜 둔다', () => {
   const config = readFileSync(join(PROJECT, 'electron-builder.yml'), 'utf8');
 
+  assert.match(config, /runAsNode: false/);
   assert.match(config, /enableNodeOptionsEnvironmentVariable: false/);
   assert.match(config, /enableNodeCliInspectArguments: false/);
   assert.match(config, /enableEmbeddedAsarIntegrityValidation: true/);
